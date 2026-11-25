@@ -1,0 +1,4 @@
+# Version fijada: mediapipe 1.x elimino la API mp.solutions que usa este detector.
+# 0.10.21 trae su propio opencv (opencv-contrib-python) y los modelos incluidos.
+# Requiere Python 3.9 - 3.12 (no 3.13).
+mediapipe==0.10.21

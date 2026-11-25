@@ -1,0 +1,18 @@
+# Compilacion
+target/
+fuentes.txt
+fuentes-test.txt
+*.class
+
+# Python
+detector/.venv/
+__pycache__/
+*.pyc
+
+# Registros
+logs/
+
+# IDE
+.idea/
+.vscode/
+*.iml
