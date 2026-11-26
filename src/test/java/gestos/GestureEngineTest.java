@@ -179,26 +179,43 @@ public class GestureEngineTest {
         s.none(1.0);
         check("la inercia se frena sola", s.rec.count("scroll:") == after);
 
-        // --- cambio de ventanas tipo carrusel ---
+        // --- selector de ventanas: tres dedos, mover la palma, cerrar el puno ---
         s.hold(hand(PALM), 0.8);
         check("se vuelve a armar", s.state() == State.ARMED);
         s.hold(hand(PALM), 1.4);                     // espera el cooldown (mano quieta no dispara)
         s.rec.log.clear();
         s.move(i -> hand(PALM, Thumb.TUCKED, -0.2 + i * 0.025, 0), 25);
-        check("deslizar la palma mantiene ALT", s.rec.log.contains("down:ALT"));
+        s.move(i -> hand(PALM, Thumb.TUCKED, 0.4, -i * 0.02), 10);
+        check("mover o subir la palma ya no abre ALT+TAB", !s.rec.log.contains("down:ALT"));
+        s.hold(hand(THREE, Thumb.TUCKED, 0, -0.18), 0.4);
+        check("tres dedos un instante aun no lo abre", !s.rec.log.contains("down:ALT"));
+        s.hold(hand(THREE, Thumb.TUCKED, 0, -0.18), 0.5);
+        check("tres dedos quietos abren ALT+TAB y mantienen ALT",
+                s.rec.log.contains("down:ALT") && s.rec.count("combo:TAB") == 1);
+        check("tres dedos ya no abren el menu de inicio", s.rec.count("combo:WIN") == 0);
+        s.move(i -> hand(PALM, Thumb.TUCKED, i * 0.025, -0.18), 17);
         long tabs = s.rec.count("combo:TAB");
-        check("avanza una ventana por tramo recorrido (" + tabs + " TAB)", tabs >= 3);
-        check("aun no se suelta ALT mientras se mueve", !s.rec.log.contains("up:ALT"));
-        s.hold(hand(PALM, Thumb.TUCKED, -0.2 + 24 * 0.025, 0), 1.5);
-        check("mano quieta suelta ALT y elige", s.rec.log.contains("up:ALT"));
-        check("ALT se suelta despues del ultimo TAB", s.rec.lastIndex("up:ALT") > s.rec.lastIndex("combo:TAB"));
-
-        s.hold(hand(PALM, Thumb.TUCKED, 0.68, 0), 1.4);
-        s.rec.log.clear();
-        s.move(i -> hand(PALM, Thumb.TUCKED, 0.68 - i * 0.025, 0), 20);
-        check("deslizar a la izquierda retrocede (SHIFT+TAB)", s.rec.count("combo:SHIFT+TAB") >= 1);
-        s.move(i -> hand(FIST, Thumb.TUCKED, 0.18, 0), 6);
-        check("cerrar la mano elige la ventana (suelta ALT)", s.rec.log.contains("up:ALT"));
+        check("mover la palma a la derecha avanza el selector (" + tabs + " TAB)", tabs >= 4);
+        s.hold(hand(PALM, Thumb.TUCKED, 0.4, -0.18), 2.0);
+        check("con la palma quieta el selector sigue abierto", !s.rec.log.contains("up:ALT"));
+        s.move(i -> hand(PALM, Thumb.TUCKED, 0.4 - i * 0.025, -0.18), 10);
+        check("regresar la mano no regresa la seleccion", s.rec.count("combo:SHIFT+TAB") == 0);
+        s.move(i -> hand(PALM, Thumb.TUCKED, 0.175 + i * 0.025, -0.18), 10);
+        long tabs2 = s.rec.count("combo:TAB");
+        check("y al volver a avanzar sigue desde ahi (" + (tabs2 - tabs) + " TAB mas)", tabs2 - tabs >= 2);
+        s.none(0.1);                                                    // parpadeo sin mano
+        s.move(i -> hand(PALM, Thumb.TUCKED, 0.4 - i * 0.025, -0.18), 10);
+        check("un parpadeo no libera el sentido", s.rec.count("combo:SHIFT+TAB") == 0);
+        s.hold(hand(THREE, Thumb.TUCKED, 0.4, -0.18), 0.3);             // tres dedos un instante
+        s.move(i -> hand(PALM, Thumb.TUCKED, 0.4 - i * 0.025, -0.18), 10);
+        check("tras tres dedos un instante, a la izquierda retrocede (SHIFT+TAB)",
+                s.rec.count("combo:SHIFT+TAB") >= 1);
+        check("el selector sigue abierto", !s.rec.log.contains("up:ALT"));
+        s.hold(hand(FIST, Thumb.TUCKED, 0.15, -0.18), 1.2);
+        check("cerrar el puno elige la ventana (suelta ALT)", s.rec.log.contains("up:ALT"));
+        check("ALT se suelta despues del ultimo TAB", s.rec.lastIndex("up:ALT") > s.rec.lastIndex("combo:SHIFT+TAB"));
+        check("ese puno no minimiza ni dispara WIN+D",
+                s.rec.count("combo:WINDOW") == 0 && s.rec.count("combo:WIN+D") == 0);
 
         // --- interruptor con cuernos ---
         s.hold(hand(PALM), 0.8);
@@ -238,10 +255,116 @@ public class GestureEngineTest {
         Sim s = new Sim(Config.defaults().with("start.enabled", "true"));
         s.hold(hand(PALM), 0.8);
         s.hold(hand(PALM), 1.4);
-        s.move(i -> hand(PALM, Thumb.TUCKED, -0.2 + i * 0.025, 0), 15);
+        s.hold(hand(THREE), 1.0);
         check("hay sesion de ALT abierta", s.rec.log.contains("down:ALT") && !s.rec.log.contains("up:ALT"));
         s.e.toggleEnabled();
         check("apagar con el boton suelta ALT", s.rec.log.contains("up:ALT"));
+
+        Sim c = new Sim(Config.defaults().with("start.enabled", "true"));
+        c.hold(hand(PALM), 0.8);
+        c.hold(hand(PALM), 1.4);
+        c.hold(hand(THREE), 1.0);
+        c.none(2.0);
+        check("si la mano sale de cuadro, el selector se cancela (ESC y suelta ALT)",
+                c.rec.lastIndex("combo:ESC") >= 0 && c.rec.lastIndex("up:ALT") > c.rec.lastIndex("combo:ESC"));
+    }
+
+    static void selectorVsScroll() {
+        System.out.println("Selector vs scroll");
+        Sim s = new Sim(Config.defaults().with("start.enabled", "true"));
+        s.hold(hand(PALM), 0.8);
+        s.hold(hand(PALM), 1.4);
+        s.rec.log.clear();
+        // remada de scroll en la que el anular "se abre" (tres dedos) y luego la palma
+        s.move(i -> hand(TWO, Thumb.TUCKED, 0, 0.1 - i * 0.01), 12);
+        s.move(i -> hand(PALM, Thumb.TUCKED, 0, -0.02 - i * 0.01), 6);
+        s.hold(hand(THREE, Thumb.TUCKED, 0, -0.08), 0.8);
+        check("tres dedos justo despues del scroll no abren ALT+TAB", !s.rec.log.contains("down:ALT"));
+        s.hold(hand(THREE, Thumb.TUCKED, 0, -0.08), 0.8);
+        check("pasado un momento si lo abren", s.rec.log.contains("down:ALT"));
+        int antes = s.rec.scrollSum();
+        s.move(i -> hand(TWO, Thumb.TUCKED, 0, -0.08 + i * 0.01), 15);
+        check("con el selector abierto no se manda scroll", s.rec.scrollSum() == antes);
+        s.move(i -> hand(THREE, Thumb.TUCKED, i * 0.03, -0.08), 10);
+        check("tres dedos moviendose no mueven el selector", s.rec.count("combo:TAB") == 1);
+    }
+
+    static void scrollSinRegreso() {
+        System.out.println("Scroll sin regreso");
+        Sim s = new Sim(Config.defaults().with("start.enabled", "true").with("scroll.inertia", "0"));
+        s.hold(hand(PALM), 0.8);
+        s.rec.log.clear();
+        s.move(i -> hand(TWO, Thumb.TUCKED, 0, -0.15 + i * 0.01), 20);    // baja
+        int bajada = s.rec.scrollSum();
+        check("primer movimiento hace scroll (" + bajada + ")", bajada < -3);
+        s.move(i -> hand(TWO, Thumb.TUCKED, 0, 0.04 - i * 0.01), 20);     // regresa
+        check("regresar la mano no deshace el scroll", s.rec.scrollSum() == bajada);
+        s.move(i -> hand(TWO, Thumb.TUCKED, 0, -0.15 + i * 0.01), 20);    // otra "remada"
+        int dos = s.rec.scrollSum();
+        check("la segunda remada sigue en el mismo sentido (" + dos + ")", dos < bajada);
+        s.none(0.2);                                                       // parpadeo sin mano
+        s.move(i -> hand(TWO, Thumb.TUCKED, 0, 0.04 - i * 0.01), 20);
+        check("perder la mano un instante no invierte el sentido", s.rec.scrollSum() == dos);
+        s.hold(hand(FIST), 0.4);                                           // cerrar la mano libera
+        s.move(i -> hand(TWO, Thumb.TUCKED, 0, 0.04 - i * 0.01), 20);
+        check("tras cerrar la mano se puede ir al otro sentido", s.rec.scrollSum() > dos);
+    }
+
+    static void minimizarRestaurar() {
+        System.out.println("Minimizar / restaurar");
+        Sim s = new Sim(Config.defaults().with("start.enabled", "true"));
+        s.hold(hand(PALM), 0.8);
+        s.hold(hand(PALM), 0.5);
+        s.hold(hand(FIST), 0.5);
+        check("la palma que armo el sistema no minimiza al cerrarse", s.rec.count("combo:WINDOW") == 0);
+        s.hold(hand(FIST), 1.0);       // se pasa de 0.7 s: WIN+D
+        s.rec.log.clear();
+        s.hold(hand(PALM), 1.0);
+        check("un puno ya usado (WIN+D) no restaura al abrirse", s.rec.count("combo:WINDOW") == 0);
+        s.hold(hand(FIST), 1.4);
+        check("palma -> puno minimiza", s.rec.count("combo:WINDOW:MINIMIZE") == 1);
+        check("ese puno no dispara WIN+D", s.rec.count("combo:WIN+D") == 0);
+        s.hold(hand(PALM), 0.5);
+        check("puno -> palma restaura", s.rec.count("combo:WINDOW:RESTORE") == 1);
+
+        Sim q = new Sim(Config.defaults().with("start.enabled", "true"));
+        q.hold(hand(PALM), 0.8);
+        q.hold(hand(FIST), 0.4);
+        q.hold(hand(PALM), 1.0);
+        q.hold(hand(FIST), 0.3);
+        q.hold(hand(PALM), 0.5);
+        check("abrir enseguida tras minimizar no restaura (pausa minima)",
+                q.rec.count("combo:WINDOW:MINIMIZE") == 1 && q.rec.count("combo:WINDOW:RESTORE") == 0);
+        q.hold(hand(PALM, Thumb.TUCKED, 0, 0), 0.1);
+        q.move(i -> hand(i % 2 == 0 ? PALM : THREE), 4);   // ruido: no es una postura sostenida
+        check("parpadeos de postura no disparan transiciones", q.rec.count("combo:WINDOW") == 1);
+    }
+
+    static void swipeIndice() {
+        System.out.println("Swipe con el indice");
+        Sim s = new Sim(Config.defaults().with("start.enabled", "true"));
+        s.hold(hand(PALM), 0.8);
+        s.hold(hand(POINT), 0.2);
+        s.rec.log.clear();
+        s.move(i -> hand(POINT, Thumb.TUCKED, i * 0.03, 0), 8);           // a la derecha
+        check("indice a la derecha = CTRL+TAB", s.rec.count("combo:CTRL+TAB") == 1);
+        s.move(i -> hand(POINT, Thumb.TUCKED, 0.21 - i * 0.03, 0), 8);    // regresa
+        check("regresar la mano no hace CTRL+SHIFT+TAB", s.rec.count("combo:CTRL+SHIFT+TAB") == 0);
+        s.move(i -> hand(POINT, Thumb.TUCKED, i * 0.03, 0), 8);           // otra vez
+        check("swipes seguidos al mismo lado avanzan otra pestana", s.rec.count("combo:CTRL+TAB") == 2);
+        check("mover el indice no dispara WIN+TAB", s.rec.count("combo:WIN+TAB") == 0);
+
+        s.hold(hand(POINT, Thumb.TUCKED, 0.21, 0), 1.2);
+        s.rec.log.clear();
+        s.move(i -> hand(POINT, Thumb.TUCKED, 0.21 - i * 0.03, 0), 8);    // a la izquierda
+        check("indice a la izquierda = CTRL+SHIFT+TAB", s.rec.count("combo:CTRL+SHIFT+TAB") == 1);
+
+        Sim w = new Sim(Config.defaults().with("start.enabled", "true"));
+        w.hold(hand(PALM), 0.8);
+        w.hold(hand(PALM), 1.4);
+        w.rec.log.clear();
+        w.hold(hand(POINT), 1.2);
+        check("indice quieto sigue siendo WIN+TAB", w.rec.count("combo:WIN+TAB") == 1);
     }
 
     static void tecleando() {
@@ -253,7 +376,7 @@ public class GestureEngineTest {
             s.e.onHand(hand(THREE), s.t);
             s.t += 33;
         }
-        check("teclear no dispara WIN", !s.rec.log.stream().anyMatch(x -> x.contains("WIN")));
+        check("teclear no dispara nada", s.rec.log.isEmpty());
         s.e.onTyping(s.t);
         s.hold(hand(FIST), 1.5);
         check("puno mientras se teclea no dispara WIN+D", !s.rec.log.stream().anyMatch(x -> x.contains("WIN+D")));
@@ -266,7 +389,7 @@ public class GestureEngineTest {
         // zona: mano muy abajo (sobre el teclado) se ignora
         Sim z = new Sim(Config.defaults().with("start.enabled", "true"));
         z.hold(hand(THREE, Thumb.TUCKED, 0, 0.3), 1.5);
-        check("mano sobre el teclado (zona baja) se ignora", !z.rec.log.stream().anyMatch(x -> x.contains("WIN")));
+        check("mano sobre el teclado (zona baja) se ignora", z.rec.log.isEmpty());
         // las teclas que inyecta el propio programa no cuentan como tecleo
         Sim k = new Sim(Config.defaults().with("start.enabled", "true"));
         k.hold(hand(PALM), 0.8);
@@ -281,6 +404,10 @@ public class GestureEngineTest {
         arranqueApagado();
         sinHorns();
         cortarAltAlApagar();
+        selectorVsScroll();
+        scrollSinRegreso();
+        minimizarRestaurar();
+        swipeIndice();
         tecleando();
         System.out.println();
         System.out.println(checks + " comprobaciones, " + failures + " fallos");

@@ -56,6 +56,53 @@ def press_media(name):
     user32.keybd_event(vk, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0)
 
 
+# Ventanas minimizadas con gestos (la ultima al final), para poder restaurarlas.
+_minimized = []
+# El escritorio y la barra de tareas no se minimizan.
+_SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+
+
+def window_action(name):
+    """MINIMIZE: minimiza la ventana activa. RESTORE: restaura la ultima minimizada asi."""
+    if sys.platform != "win32":
+        print(f"[simulado] ventana {name}", flush=True)
+        return
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.IsWindow.argtypes = [wintypes.HWND]
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    SW_MINIMIZE, SW_RESTORE = 6, 9
+
+    if name == "MINIMIZE":
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, cls, 64)
+        if cls.value in _SHELL_CLASSES:
+            return
+        user32.ShowWindowAsync(hwnd, SW_MINIMIZE)
+        if hwnd in _minimized:
+            _minimized.remove(hwnd)
+        _minimized.append(hwnd)
+        del _minimized[:-20]
+    elif name == "RESTORE":
+        # La ultima que siga existiendo y siga minimizada (el usuario pudo abrirla a mano).
+        while _minimized:
+            hwnd = _minimized.pop()
+            if user32.IsWindow(hwnd) and user32.IsIconic(hwnd):
+                user32.ShowWindowAsync(hwnd, SW_RESTORE)
+                user32.SetForegroundWindow(hwnd)
+                return
+    else:
+        print(f"Accion de ventana desconocida: {name}", flush=True)
+
+
 # Teclas "de escritura": digitos, letras, espacio, enter, borrar y signos de puntuacion.
 # Se excluyen a proposito modificadores, TAB, flechas y teclas multimedia, que usa el propio
 # programa al ejecutar gestos.
@@ -150,6 +197,8 @@ class Link:
                     self.preview = p[1] == "1"
                 elif tag == "X" and len(p) >= 2:
                     press_media(p[1])
+                elif tag == "W" and len(p) >= 2:
+                    window_action(p[1])
                 elif tag == "Q":
                     self.quit = True
         except OSError:

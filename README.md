@@ -107,12 +107,14 @@ salir). No roba el foco del teclado: puedes seguir escribiendo.
 |---|---|
 | **Cuernos** (índice + meñique) sostenidos 0.8 s | **Activa / desactiva** el detector (el pulgar da igual) |
 | Palma abierta sostenida 0.6 s | Arma el sistema (si estaba en espera) |
-| Dos dedos (índice + medio) y mover la mano | **Scroll táctil**: la página sigue a tu mano; si sueltas con un empujón sigue con inercia y se frena sola. Tocar de nuevo la detiene |
-| Palma abierta y deslizar a un lado | **Cambio de ventanas tipo carrusel**: mantiene ALT y avanza una ventana por cada tramo recorrido. Cierra la mano o déjala quieta 1.2 s para elegir |
+| Dos dedos (índice + medio) y mover la mano | **Scroll táctil**: la página sigue a tu mano; si sueltas con un empujón sigue con inercia y se frena sola. Tocar de nuevo la detiene. El primer movimiento fija el sentido: **regresar la mano a su lugar no mueve la página**, así puedes "remar" varias veces. Para cambiar de sentido, cierra la mano un instante |
+| **Tres dedos** (índice + medio + anular) **quietos 0.5 s** | Abre **ALT+TAB y lo mantiene**. Luego **abre la palma** y muévela a los lados para mover el selector; **cierra el puño para elegir** la ventana. Como en el scroll, el primer paso fija el sentido: si llegas al borde del cuadro puedes **regresar la mano sin que la selección regrese** y seguir avanzando. Para ir al otro sentido, haz tres dedos un instante y vuelve a abrir la palma. Si la mano sale de cuadro, se cancela. No se abre si hiciste scroll hace menos de 1 s, y con el selector abierto el scroll no hace nada |
+| **Palma abierta → cerrar a puño** | **Minimiza** la ventana activa |
+| **Puño → abrir la palma** | **Restaura** la última ventana minimizada con gestos (sostén el puño ~1 s antes de abrir) |
+| **Índice y deslizar** a la derecha / izquierda | `CTRL+TAB` / `CTRL+SHIFT+TAB` (siguiente / anterior pestaña del navegador). El regreso de la mano no cuenta |
 | **Pulgar arriba / abajo** (puño con el pulgar) | Sube / baja el volumen; repite mientras lo sostienes |
-| Puño sostenido | `WIN+D` (mostrar escritorio) |
-| Tres dedos sostenidos | `WIN` (menú de inicio) |
-| Solo índice sostenido | `WIN+TAB` (vista de tareas) |
+| Puño sostenido (sin venir de la palma) | `WIN+D` (mostrar escritorio) |
+| Solo índice sostenido y quieto | `WIN+TAB` (vista de tareas) |
 
 Con el detector apagado solo los cuernos hacen algo. En espera solo la palma (y los cuernos). Así
 puedes teclear con las manos en cuadro sin disparar nada. El sistema se desarma solo tras 8 s sin
@@ -125,8 +127,13 @@ tras editarlo. Lo más útil:
 - `camera.index` / `camera.backend`: qué cámara y con qué API (`dshow`, `msmf`; prueba `msmf` si ves imagen negra).
 - `camera.mirror=false` si el scroll o el cambio de ventanas salen invertidos.
 - `scroll.natural`, `scroll.sensitivity`, `scroll.inertia`, `scroll.friction.ms`: el tacto del scroll.
-- `switch.step`, `switch.start.distance`, `switch.idle.ms`: el carrusel de ventanas.
-- `action.*`: atajos por gesto (`WIN+D`, `ALT+F4`, `MEDIA:VOLUME_MUTE`, `MEDIA:PLAY_PAUSE`...).
+  `scroll.direction.lock=false` vuelve al scroll libre (el regreso de la mano también mueve la página).
+- `switch.hold.ms`, `switch.after.scroll.ms`, `switch.step`, `switch.idle.ms`: el selector de ventanas (cuánto sostener los tres dedos, cuánto esperar tras un scroll, cuánto mover la palma por ventana, y si elige sola con la mano quieta).
+- `transition.hold.ms`: cuánto sostener la palma / el puño antes de la transición que minimiza / restaura.
+- `swipe.distance`, `swipe.return.ms`: el swipe con el índice.
+- `action.*`: atajos por gesto (`WIN+D`, `ALT+F4`, `MEDIA:VOLUME_MUTE`, `MEDIA:PLAY_PAUSE`,
+  `WINDOW:MINIMIZE`, `WINDOW:RESTORE`...). Incluye `action.PALM_TO_FIST`, `action.FIST_TO_PALM`,
+  `action.SWIPE_RIGHT` y `action.SWIPE_LEFT`.
 - `start.enabled=false` (por defecto): arranca apagado; se enciende con cuernos o clic en el boton.
 - `typing.guard.ms` y `zone.max.y`: proteccion al teclear (ver abajo).
 

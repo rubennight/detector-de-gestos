@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
  *   A,<texto>             accion ejecutada (para la vista previa)
  *   P,<0|1>               mostrar u ocultar la vista previa de la camara
  *   X,<TECLA_MULTIMEDIA>  pulsar VOLUME_UP, VOLUME_DOWN, ...
+ *   W,<MINIMIZE|RESTORE>  minimizar la ventana activa / restaurar la ultima minimizada
  *   Q                     cerrar
  */
 public class EventServer {

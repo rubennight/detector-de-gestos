@@ -62,13 +62,29 @@ public final class Config {
         d("scroll.flick.min", "6");         // velocidad minima (notches/s) para que haya inercia
         d("scroll.stop.velocity", "1.5");
         d("scroll.max.velocity", "60");
+        d("scroll.direction.lock", "true"); // el regreso de la mano no deshace el scroll
+        d("scroll.lock.distance", "0.02");  // recorrido que fija el sentido
+        d("scroll.lock.keep.ms", "1000");   // sin dos dedos este tiempo = sentido libre otra vez
 
-        // --- Cambio de ventanas tipo carrusel (ALT+TAB) ---
+        // --- Selector de ventanas (ALT+TAB mantenido) ---
         d("switch.enabled", "true");
-        d("switch.start.distance", "0.20"); // recorrido (fraccion del ancho) para iniciar
-        d("switch.step", "0.12");           // recorrido por cada ventana
-        d("switch.idle.ms", "1200");        // mano quieta este tiempo = elegir ventana
-        d("switch.window.ms", "400");
+        d("switch.hold.ms", "500");         // tres dedos quietos este tiempo para abrirlo
+        d("switch.after.scroll.ms", "1000"); // no se abre si hubo scroll hace menos de esto
+        d("switch.step", "0.10");           // recorrido lateral por cada ventana
+        d("switch.direction.lock", "true"); // regresar la mano no deshace la seleccion
+        d("switch.idle.ms", "0");           // >0: elegir sola tras la mano quieta este tiempo
+
+        // --- Transiciones palma <-> puno ---
+        d("transition.hold.ms", "300");     // la postura inicial debe sostenerse este tiempo
+        d("transition.window.ms", "600");   // tiempo maximo para llegar a la postura final
+
+        // --- Swipe con el indice ---
+        d("swipe.distance", "0.15");        // recorrido horizontal del indice
+        d("swipe.window.ms", "400");        // en este tiempo
+        d("swipe.return.ms", "900");        // tras un swipe, el regreso de la mano se ignora
+        d("swipe.repeat.ms", "350");        // pausa minima entre swipes iguales
+
+        d("hold.still.distance", "0.05");   // gestos sostenidos: la mano debe estar quieta
 
         // --- Proteccion contra falsos positivos ---
         d("typing.guard.ms", "1500");   // sin gestos mientras se teclea y este tiempo despues
@@ -80,11 +96,14 @@ public final class Config {
         d("thumb.margin", "1.1");
 
         // --- Acciones por gesto ---
-        d("action.THREE_FINGERS", "WIN");
         d("action.FIST", "WIN+D");
         d("action.POINT", "WIN+TAB");
         d("action.THUMB_UP", "MEDIA:VOLUME_UP");
         d("action.THUMB_DOWN", "MEDIA:VOLUME_DOWN");
+        d("action.PALM_TO_FIST", "WINDOW:MINIMIZE");
+        d("action.FIST_TO_PALM", "WINDOW:RESTORE");
+        d("action.SWIPE_RIGHT", "CTRL+TAB");
+        d("action.SWIPE_LEFT", "CTRL+SHIFT+TAB");
     }
 
     private final Properties props = new Properties();

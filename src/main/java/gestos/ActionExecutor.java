@@ -16,7 +16,9 @@ import java.util.function.Consumer;
  *
  * Atajos: "WIN+D", "ALT+TAB", "CTRL+SHIFT+ESC"...
  * Teclas multimedia: "MEDIA:VOLUME_UP" etc. Java no puede pulsarlas con Robot,
- * asi que se delegan al detector de Python (ver setMediaSink).
+ * asi que se delegan al detector de Python (ver setMediaSink). Igual las acciones de
+ * ventana: "WINDOW:MINIMIZE" (minimiza la ventana activa), "WINDOW:RESTORE" (restaura la
+ * ultima que se minimizo con gestos).
  */
 public class ActionExecutor implements ActionSink {
 
@@ -24,7 +26,7 @@ public class ActionExecutor implements ActionSink {
     private final boolean dryRun;
     private final Set<Integer> held = new LinkedHashSet<>();
     private volatile Consumer<String> mediaSink =
-            name -> System.out.println("[Accion] media " + name + " (sin destino)");
+            line -> System.out.println("[Accion] " + line + " (sin destino)");
 
     public ActionExecutor(boolean forceDryRun) {
         boolean dry = forceDryRun;
@@ -46,7 +48,10 @@ public class ActionExecutor implements ActionSink {
         }
     }
 
-    /** Destino de las teclas multimedia (el detector de Python las ejecuta). */
+    /**
+     * Destino de lo que Java no puede hacer solo (el detector de Python lo ejecuta):
+     * recibe lineas del protocolo, "X,VOLUME_UP" (tecla multimedia) o "W,MINIMIZE" (ventana).
+     */
     public void setMediaSink(Consumer<String> sink) {
         this.mediaSink = sink;
     }
@@ -100,7 +105,16 @@ public class ActionExecutor implements ActionSink {
             if (dryRun) {
                 System.out.println("[Accion] media " + name);
             } else {
-                mediaSink.accept(name);
+                mediaSink.accept("X," + name);
+            }
+            return;
+        }
+        if (spec.regionMatches(true, 0, "WINDOW:", 0, 7)) {
+            String name = spec.substring(7).trim().toUpperCase();
+            if (dryRun) {
+                System.out.println("[Accion] ventana " + name);
+            } else {
+                mediaSink.accept("W," + name);
             }
             return;
         }

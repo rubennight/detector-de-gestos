@@ -32,7 +32,7 @@ public final class App {
         this.executor = new ActionExecutor(cfg.bool("dry.run"));
         this.engine = new GestureEngine(cfg, executor);
         this.server = new EventServer(cfg.integer("port"), engine, preview);
-        this.executor.setMediaSink(name -> server.send("X," + name));
+        this.executor.setMediaSink(server::send);
         this.detector = new DetectorProcess(cfg);
     }
 

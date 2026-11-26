@@ -17,13 +17,16 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Asi puedes teclear con las manos en cuadro sin disparar nada.
  *
  * Mientras esta ARMED:
- *   - Dos dedos + mover la mano      -> scroll "tactil": la pagina sigue a la mano y,
- *                                       si sueltas con un empujon, sigue con inercia.
- *   - Palma abierta + deslizar       -> cambio de ventanas tipo carrusel (ALT mantenido,
- *                                       un TAB por cada tramo recorrido; al cerrar la
- *                                       mano o dejarla quieta se suelta ALT y se elige).
- *   - Pulgar arriba / abajo          -> volumen, repitiendo mientras se sostiene.
- *   - Puno / 3 dedos / indice        -> action.<GESTO> sostenido (ver config).
+ *   - Dos dedos + mover la mano       -> scroll "tactil" con inercia. El sentido se fija con
+ *                                        el primer movimiento: regresar la mano no deshace
+ *                                        el scroll (como "remar"). Para invertirlo, cierra la mano.
+ *   - Tres dedos quietos              -> abre ALT+TAB y lo mantiene; abrir la palma y moverla
+ *                                        a los lados mueve el selector; cerrar el puno elige.
+ *   - Palma -> puno                   -> action.PALM_TO_FIST (minimizar la ventana).
+ *   - Puno -> palma                   -> action.FIST_TO_PALM (restaurar la ultima minimizada).
+ *   - Indice + deslizar a un lado     -> action.SWIPE_RIGHT / SWIPE_LEFT (CTRL+TAB en el navegador).
+ *   - Pulgar arriba / abajo           -> volumen, repitiendo mientras se sostiene.
+ *   - Puno / indice quietos           -> action.<GESTO> sostenido (ver config).
  */
 public class GestureEngine {
 
@@ -50,9 +53,15 @@ public class GestureEngine {
     private final double zoneMaxY;
     private final boolean hornsArms;
     private final double scrollSens, inertiaGain, frictionMs, flickMin, stopVel, maxVel;
-    private final boolean switchEnabled;
-    private final double switchStart, switchStep;
-    private final long switchIdleMs, switchWindowMs;
+    private final boolean scrollLock;
+    private final double scrollLockDist;
+    private final long scrollLockKeepMs;
+    private final boolean switchEnabled, switchLock;
+    private final double switchStep;
+    private final long switchHoldMs, switchAfterScrollMs, switchIdleMs;
+    private final long transHoldMs, transWindowMs;
+    private final double swipeDist, holdStill;
+    private final long swipeWindowMs, swipeReturnMs, swipeRepeatMs;
 
     // --- Estado ---
     private State state;
@@ -61,16 +70,36 @@ public class GestureEngine {
     private long since, lastActivity, lastAction, lastSeen, lastToggle, lastRepeat, lastTick;
     private long typingUntil, lastInjected;
     private boolean fired;
+    // La postura ya se uso (armar, WIN+D, elegir ventana...) y no sirve como inicio de
+    // transicion. Minimizar/restaurar NO la consumen: asi cerrar = minimizar y, si sostienes
+    // el puno y vuelves a abrir, restaura.
+    private boolean consumed;
+
+    // transiciones palma <-> puno: ultima postura "real" que se abandono
+    private Gesture prevPosture = Gesture.NONE;
+    private long prevHeld, prevLeft;
+
+    // acciones sostenidas: la mano debe estar quieta
+    private long holdStart;
+    private double holdX, holdY;
+
+    // swipe con el indice
+    private long lastSwipe, lastReturn;
+    private int lastSwipeDir;
 
     // scroll
     private Double prevY;
-    private long prevScrollT, lastScrollMove;
+    private long prevScrollT, lastScrollMove, lastScrollSeen;
     private double scrollAcc, scrollVel;     // notches y notches/s
     private double inertiaVel, inertiaAcc;
+    private int lockDir;                     // sentido fijado del scroll (0 = aun libre)
+    private double lockAcc;
 
     // cambio de ventanas
     private boolean switching;
     private double switchAnchor;
+    private boolean anchorValid;
+    private int switchDir;                   // sentido fijado del selector (0 = aun libre)
     private long lastSwitchMove;
     private final Deque<double[]> trail = new ArrayDeque<>(); // {ts, x, y}
 
@@ -101,12 +130,24 @@ public class GestureEngine {
         this.flickMin = cfg.num("scroll.flick.min");
         this.stopVel = cfg.num("scroll.stop.velocity");
         this.maxVel = cfg.num("scroll.max.velocity");
+        this.scrollLock = cfg.bool("scroll.direction.lock");
+        this.scrollLockDist = cfg.num("scroll.lock.distance");
+        this.scrollLockKeepMs = cfg.lng("scroll.lock.keep.ms");
 
         this.switchEnabled = cfg.bool("switch.enabled");
-        this.switchStart = cfg.num("switch.start.distance");
+        this.switchLock = cfg.bool("switch.direction.lock");
+        this.switchHoldMs = cfg.lng("switch.hold.ms");
+        this.switchAfterScrollMs = cfg.lng("switch.after.scroll.ms");
         this.switchStep = cfg.num("switch.step");
         this.switchIdleMs = cfg.lng("switch.idle.ms");
-        this.switchWindowMs = cfg.lng("switch.window.ms");
+
+        this.transHoldMs = cfg.lng("transition.hold.ms");
+        this.transWindowMs = cfg.lng("transition.window.ms");
+        this.swipeDist = cfg.num("swipe.distance");
+        this.swipeWindowMs = cfg.lng("swipe.window.ms");
+        this.swipeReturnMs = cfg.lng("swipe.return.ms");
+        this.swipeRepeatMs = cfg.lng("swipe.repeat.ms");
+        this.holdStill = cfg.num("hold.still.distance");
 
         this.state = cfg.bool("start.enabled") ? State.IDLE : State.DISABLED;
     }
@@ -146,13 +187,11 @@ public class GestureEngine {
     public synchronized void onNoHand(long now) {
         tick(now);
         if (current != Gesture.NONE) {
-            leaveGesture(current, now);
             smoother.reset();
-            current = Gesture.NONE;
-            since = now;
-            resetGestureTracking();
-            notifyStatus();
+            changeGesture(Gesture.NONE, now);
         }
+        // Si la mano se va con el selector de ventanas abierto, se cancela (no se elige nada).
+        if (switching && now - lastSeen > handLostMs) cancelSwitch(now);
         if (state == State.ARMED && now - lastSeen > handLostMs && inertiaVel == 0) {
             setState(State.IDLE, now);
         }
@@ -178,18 +217,13 @@ public class GestureEngine {
         boolean blocked = now < typingUntil || (zoneMaxY < 1.0 && h.palmY() > zoneMaxY);
         Gesture g = smoother.update(blocked ? Gesture.NONE : classifier.classify(h));
 
-        if (g != current) {
-            leaveGesture(current, now);
-            current = g;
-            since = now;
-            resetGestureTracking();
-            notifyStatus();
-        }
+        if (g != current) changeGesture(g, now);
         long held = now - since;
 
         // Interruptor general: funciona en cualquier estado.
         if (g == Gesture.HORNS && !fired && held >= hornsHoldMs && now - lastToggle >= hornsCooldownMs) {
             fired = true;
+            consumed = true;
             lastToggle = now;
             applyToggle(now);
             return;
@@ -200,8 +234,9 @@ public class GestureEngine {
             case IDLE -> {
                 if (g == Gesture.OPEN_PALM && held >= activateMs) {
                     setState(State.ARMED, now);
-                    lastAction = now;   // el gesto de activacion no debe disparar un cambio de ventana
+                    lastAction = now;   // el gesto de activacion no debe disparar nada mas
                     fired = true;
+                    consumed = true;
                 }
             }
             case ARMED -> armed(g, h, held, now);
@@ -211,31 +246,78 @@ public class GestureEngine {
     // ------------------------------------------------------------ internals
 
     private void armed(Gesture g, Hand h, long held, long now) {
-        if (now - lastActivity > armedTimeoutMs) {
+        if (now - lastActivity > armedTimeoutMs && !switching) {
             setState(State.IDLE, now);
             return;
         }
+        if (switching) {
+            handleSwitchSession(g, h, now);
+            return;
+        }
+        // Transiciones: se disparan al llegar a la postura final.
+        if (!fired && now - lastAction >= cooldownMs) {
+            if (g == Gesture.FIST && takeTransition(Gesture.OPEN_PALM, now)) {
+                fired = true;
+                fire("action.PALM_TO_FIST", now);
+                return;
+            }
+            if (g == Gesture.OPEN_PALM && takeTransition(Gesture.FIST, now)) {
+                fired = true;
+                fire("action.FIST_TO_PALM", now);
+                return;
+            }
+        }
         switch (g) {
             case TWO_FINGERS -> handleScroll(h, now);
-            case OPEN_PALM -> handleSwitcher(h, now);
+            case THREE_FINGERS -> handleSwitcherOpen(h, now);
+            case POINT -> {
+                if (!handleSwipe(h, now)) handleHold(g, h, now);
+            }
             case THUMB_UP, THUMB_DOWN -> handleRepeat(g, held, now);
-            case FIST, THREE_FINGERS, POINT -> handleHold(g, held, now);
+            case FIST -> handleHold(g, h, now);
             default -> { }
         }
     }
 
+    private void changeGesture(Gesture g, long now) {
+        Gesture prev = current;
+        long held = now - since;
+        leaveGesture(prev, now);
+        // Recuerda la ultima postura sostenida de verdad (las de paso, breves, no cuentan).
+        // Si ya disparo algo (armar, WIN+D, minimizar...) no sirve como inicio de transicion.
+        if (prev != Gesture.NONE && held >= transHoldMs) {
+            prevPosture = consumed ? Gesture.NONE : prev;
+            prevHeld = held;
+            prevLeft = now;
+        }
+        // Una postura real distinta de dos dedos libera el sentido del scroll.
+        if (g != Gesture.NONE && g != Gesture.TWO_FINGERS) lockDir = 0;
+        current = g;
+        since = now;
+        resetGestureTracking();
+        notifyStatus();
+    }
+
+    private boolean takeTransition(Gesture from, long now) {
+        if (prevPosture != from || prevHeld < transHoldMs || now - prevLeft > transWindowMs) return false;
+        prevPosture = Gesture.NONE;
+        return true;
+    }
+
     private void resetGestureTracking() {
         fired = false;
+        consumed = false;
         prevY = null;
         scrollAcc = 0;
+        lockAcc = 0;
         lastRepeat = 0;
+        holdStart = 0;
         trail.clear();
     }
 
-    /** Se llama al abandonar una postura: aqui nace la inercia y termina el carrusel. */
+    /** Se llama al abandonar una postura: aqui nace la inercia del scroll. */
     private void leaveGesture(Gesture prev, long now) {
         if (prev == Gesture.TWO_FINGERS) releaseScroll(now);
-        if (prev == Gesture.OPEN_PALM) endSwitch(now);
     }
 
     private void applyToggle(long now) {
@@ -260,6 +342,7 @@ public class GestureEngine {
         trail.clear();
         prevY = null;
         scrollAcc = 0;
+        lockDir = 0;
         System.out.println("[Estado] " + s);
         notifyStatus();
     }
@@ -280,9 +363,27 @@ public class GestureEngine {
         double y = h.palmY();
         inertiaVel = 0;      // tocar detiene la inercia, como en el celular
         inertiaAcc = 0;
+        // Sin dos dedos un buen rato: el sentido fijado se olvida.
+        if (lastScrollSeen != 0 && now - lastScrollSeen > scrollLockKeepMs) lockDir = 0;
+        lastScrollSeen = now;
         // Un salto enorme entre fotogramas no es movimiento real (cambio de gesto, mano nueva).
         if (prevY != null && Math.abs(y - prevY) < 0.15) {
-            double notches = (y - prevY) * scrollSens;
+            double dy = y - prevY;
+            if (scrollLock) {
+                if (lockDir == 0) {
+                    // El primer recorrido claro fija el sentido; hasta entonces no se mueve nada.
+                    lockAcc += dy;
+                    if (Math.abs(lockAcc) >= scrollLockDist) {
+                        lockDir = (int) Math.signum(lockAcc);
+                        dy = lockAcc;
+                    } else {
+                        dy = 0;
+                    }
+                } else if (Math.signum(dy) != lockDir) {
+                    dy = 0;   // regresar la mano a su lugar no mueve la pagina
+                }
+            }
+            double notches = dy * scrollSens;
             scrollAcc += notches;
             int n = (int) scrollAcc;
             if (n != 0) {
@@ -331,47 +432,77 @@ public class GestureEngine {
         }
     }
 
-    // ---- Cambio de ventanas tipo carrusel ----
+    // ---- Selector de ventanas (ALT+TAB mantenido) ----
 
-    private void handleSwitcher(Hand h, long now) {
-        if (!switchEnabled) return;
-        double x = h.palmX();
+    /**
+     * Tres dedos sostenidos y quietos: abre el selector de ventanas y mantiene ALT.
+     * Es una postura fija (no un movimiento) para no confundirse con el scroll, y ademas
+     * no se abre justo despues de hacer scroll.
+     */
+    private void handleSwitcherOpen(Hand h, long now) {
+        if (!switchEnabled || fired) return;
+        double x = h.palmX(), y = h.palmY();
+        if (holdStart == 0 || Math.hypot(x - holdX, y - holdY) > holdStill) {
+            holdStart = now;
+            holdX = x;
+            holdY = y;
+        }
+        if (now - holdStart < switchHoldMs || now - lastAction < cooldownMs) return;
+        if (lastScrollSeen != 0 && now - lastScrollSeen < switchAfterScrollMs) return;
+        switching = true;
+        fired = true;
+        consumed = true;
+        inertiaVel = 0;            // nunca mandar ruedas del mouse con ALT presionado
+        inertiaAcc = 0;
+        lastInjected = now;
+        sink.keyDown("ALT");
+        switchStepKey(1, now);
+        anchorValid = false;       // el ancla se toma al abrir la palma
+        switchDir = 0;
+        lastSwitchMove = now;
+        lastActivity = now;
+        announce("ALT+TAB");
+    }
 
-        if (!switching) {
-            trail.addLast(new double[]{now, x, h.palmY()});
-            while (!trail.isEmpty() && now - trail.peekFirst()[0] > switchWindowMs) trail.removeFirst();
-            if (trail.size() < 3 || now - lastAction < cooldownMs) return;
-
-            double[] first = trail.peekFirst();
-            double[] last = trail.peekLast();
-            double dx = last[1] - first[1];
-            double dy = last[2] - first[2];
-            if (Math.abs(dx) >= switchStart && Math.abs(dy) < Math.abs(dx) * 0.5) {
-                switching = true;
-                lastInjected = now;
-                sink.keyDown("ALT");
-                switchStepKey(dx > 0 ? 1 : -1, now);
-                switchAnchor = x;
-                lastSwitchMove = now;
-                lastActivity = now;
-                trail.clear();
-                announce("ALT+TAB");
-            }
+    /** Selector abierto: la palma lo mueve a los lados, el puno elige. */
+    private void handleSwitchSession(Gesture g, Hand h, long now) {
+        lastActivity = now;
+        if (g == Gesture.FIST) {
+            fired = true;              // ese puno no dispara WIN+D ni restaurar
+            consumed = true;
+            endSwitch(now);
+            announce("Ventana elegida");
             return;
         }
-
-        // Sesion activa: un paso por cada tramo recorrido desde el ancla.
-        lastActivity = now;
-        double d = x - switchAnchor;
-        int guard = 0;
-        while (Math.abs(d) >= switchStep && guard++ < 3) {
-            int dir = d > 0 ? 1 : -1;
-            switchStepKey(dir, now);
-            switchAnchor += dir * switchStep;
-            d = x - switchAnchor;
-            lastSwitchMove = now;
+        if (g == Gesture.OPEN_PALM) {
+            double x = h.palmX();
+            if (!anchorValid) {        // la palma vuelve tras perderse: sin saltos
+                switchAnchor = x;
+                anchorValid = true;
+            }
+            double d = x - switchAnchor;
+            // Sentido fijado: regresar la mano (p. ej. al llegar al borde del cuadro) no mueve
+            // la seleccion; el ancla acompana a la mano y el avance sigue desde ahi.
+            if (switchLock && switchDir != 0 && d * switchDir < 0) {
+                switchAnchor = x;
+                d = 0;
+            }
+            int guard = 0;
+            while (Math.abs(d) >= switchStep && guard++ < 3) {
+                int dir = d > 0 ? 1 : -1;
+                if (switchDir == 0) switchDir = dir;
+                switchStepKey(dir, now);
+                switchAnchor += dir * switchStep;
+                d = x - switchAnchor;
+                lastSwitchMove = now;
+            }
+        } else {
+            anchorValid = false;       // postura de paso: el selector se queda quieto
+            // Otra postura real (p. ej. tres dedos un instante) libera el sentido;
+            // un parpadeo sin mano reconocida (NONE) no.
+            if (g != Gesture.NONE) switchDir = 0;
         }
-        if (now - lastSwitchMove > switchIdleMs) endSwitch(now);
+        if (switchIdleMs > 0 && now - lastSwitchMove > switchIdleMs) endSwitch(now);
     }
 
     private void switchStepKey(int dir, long now) {
@@ -379,21 +510,68 @@ public class GestureEngine {
         sink.combo(dir > 0 ? "TAB" : "SHIFT+TAB");
     }
 
+    /** Suelta ALT: Windows activa la ventana elegida. */
     private void endSwitch(long now) {
         if (!switching) return;
         switching = false;
         lastInjected = now;
-        sink.keyUp("ALT");      // al soltar ALT, Windows activa la ventana elegida
+        sink.keyUp("ALT");
         lastAction = now;
         trail.clear();
     }
 
+    /** Cierra el selector sin cambiar de ventana. */
+    private void cancelSwitch(long now) {
+        if (!switching) return;
+        lastInjected = now;
+        sink.combo("ESC");
+        endSwitch(now);
+        announce("ALT+TAB cancelado");
+    }
+
+    // ---- Swipe con el indice (pestanas del navegador) ----
+
+    /** Devuelve true si hubo un swipe (entonces el indice no cuenta como sostenido). */
+    private boolean handleSwipe(Hand h, long now) {
+        trail.addLast(new double[]{now, h.x()[8], h.y()[8]});
+        while (!trail.isEmpty() && now - trail.peekFirst()[0] > swipeWindowMs) trail.removeFirst();
+        if (trail.size() < 3) return false;
+        double[] first = trail.peekFirst();
+        double[] last = trail.peekLast();
+        double dx = last[1] - first[1];
+        double dy = last[2] - first[2];
+        if (Math.abs(dx) < swipeDist || Math.abs(dy) > Math.abs(dx) * 0.6) return false;
+
+        int dir = dx > 0 ? 1 : -1;
+        trail.clear();
+        fired = true;                  // un swipe nunca termina en WIN+TAB
+        // El regreso de la mano tras un swipe no cuenta como swipe contrario.
+        if (dir == -lastSwipeDir && now - Math.max(lastSwipe, lastReturn) < swipeReturnMs) {
+            lastReturn = now;          // sigue "regresando": extiende la ventana
+            return true;
+        }
+        if (dir == lastSwipeDir && now - lastSwipe < swipeRepeatMs) return true;
+        lastSwipe = now;
+        lastSwipeDir = dir;
+        fire(dir > 0 ? "action.SWIPE_RIGHT" : "action.SWIPE_LEFT", now);
+        return true;
+    }
+
     // ---- Acciones sostenidas ----
 
-    private void handleHold(Gesture g, long held, long now) {
-        if (fired || held < holdMs || now - lastAction < cooldownMs) return;
+    /** Accion sostenida: la mano debe quedarse quieta hold.action.ms (moverla reinicia la cuenta). */
+    private void handleHold(Gesture g, Hand h, long now) {
+        if (fired) return;
+        double x = h.palmX(), y = h.palmY();
+        if (holdStart == 0 || Math.hypot(x - holdX, y - holdY) > holdStill) {
+            holdStart = now;
+            holdX = x;
+            holdY = y;
+        }
+        if (now - holdStart < holdMs || now - lastAction < cooldownMs) return;
         fire("action." + g.name(), now);
         fired = true;
+        consumed = true;
     }
 
     /** Volumen: primer paso al sostener un instante, luego repite mientras dure el gesto. */
