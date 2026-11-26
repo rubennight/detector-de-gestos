@@ -19,8 +19,71 @@ La app Java arranca y vigila el detector de Python por ti: no hay que abrir dos 
 - **Python 3.10, 3.11 o 3.12** (con el lanzador `py`). mediapipe 0.10.21 no soporta 3.13.
 - **JDK 17+** (`javac -version`). No necesitas Maven.
 
-## Instalación (una sola vez)
-Doble clic en `instalar.bat`: crea el entorno de Python, instala dependencias y compila el JAR.
+## Instalación paso a paso (una sola vez)
+
+### 1. Instala Python 3.12
+Abre **PowerShell** o **Símbolo del sistema** y ejecuta:
+```
+winget install Python.Python.3.12
+```
+(O descárgalo de [python.org](https://www.python.org/downloads/) y marca **"Add python.exe to PATH"** y
+**"py launcher"** durante la instalación.) No uses Python 3.13: mediapipe 0.10.21 no lo soporta.
+
+Cierra la ventana, abre una nueva y comprueba:
+```
+py -3.12 --version
+```
+
+### 2. Instala un JDK 17 o superior
+```
+winget install EclipseAdoptium.Temurin.21.JDK
+```
+Cierra la ventana, abre una nueva y comprueba que aparezca la versión:
+```
+javac -version
+```
+Si dice que `javac` no se reconoce, agrega la carpeta `bin` del JDK (p. ej.
+`C:\Program Files\Eclipse Adoptium\jdk-21...\bin`) a la variable de entorno `PATH`.
+
+### 3. Descarga el proyecto
+Con Git:
+```
+git clone https://github.com/rubennight/detector-de-gestos.git
+cd detector-de-gestos
+```
+O en GitHub: **Code > Download ZIP** y descomprímelo en una carpeta (de preferencia sin espacios raros ni
+acentos en la ruta).
+
+### 4. Ejecuta el instalador
+Doble clic en **`instalar.bat`** (o ejecútalo desde la consola dentro de la carpeta). Hace dos cosas:
+1. Crea el entorno virtual de Python en `detector\.venv` e instala `mediapipe` (tarda unos minutos la
+   primera vez; descarga ~100 MB).
+2. Compila el código Java y genera `target\detector-de-gestos.jar`.
+
+Al final debe decir **"Listo. Abre la aplicacion con iniciar.bat"**.
+
+### 5. Conecta la cámara
+Conecta tu webcam. Si usas el celular, instala la app de webcam (DroidCam, Iriun, Camo...) en el
+teléfono y en la PC, y ábrela antes de iniciar el detector.
+
+### 6. Pruébalo (opcional, recomendado)
+- `probar.bat`: corre las pruebas del motor sin cámara; deben pasar todas.
+- `iniciar-consola.bat`: arranca con consola para ver qué detecta. Si quieres probar sin que toque tu PC,
+  pon `dry.run=true` en `config.properties`.
+
+### 7. Inícialo
+Doble clic en **`iniciar.bat`**. Aparece el botón flotante en una esquina (gris = apagado). Haz
+**cuernos** con la mano frente a la cámara o un clic en el botón para activarlo.
+
+### Problemas comunes en la instalación
+| Mensaje | Solución |
+|---|---|
+| `No encontre Python 3.10, 3.11 ni 3.12` | Repite el paso 1 y abre una ventana **nueva** antes de volver a ejecutar `instalar.bat`. |
+| `No encontre javac` | Repite el paso 2; revisa que `javac -version` funcione en una ventana nueva. |
+| `Fallo la instalacion de dependencias de Python` | Revisa tu conexión a internet/proxy. Si tenías un entorno roto, borra la carpeta `detector\.venv` y vuelve a ejecutar `instalar.bat`. |
+| Botón rojo al iniciar | El detector no abre la cámara: cierra otras apps que la usen (Teams, Zoom), revisa `camera.index` o prueba `camera.backend=msmf`. Mira `logs\detector.log`. |
+
+Si cambias el código Java después, basta con `compilar.bat` (no hace falta reinstalar Python).
 
 ## Uso
 - `iniciar.bat`: arranca sin consola (queda el botón flotante). Registros en `logs/`.
