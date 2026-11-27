@@ -2,11 +2,17 @@ package gestos;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Configuracion con valores por defecto centralizados: el archivo
@@ -108,25 +114,25 @@ public final class Config {
 
     private final Properties props = new Properties();
     private final Path baseDir;
+    private final Path file;      // null = sin archivo (pruebas)
 
-    private Config(Path baseDir) {
+    private Config(Path baseDir, Path file) {
         this.baseDir = baseDir;
+        this.file = file;
     }
 
     /** Solo valores por defecto (pruebas). */
     public static Config defaults() {
-        return new Config(Path.of("").toAbsolutePath());
+        return new Config(Path.of("").toAbsolutePath(), null);
     }
 
     /** Carga el archivo si existe; si no, usa los valores por defecto. */
     public static Config load(Path file) throws IOException {
         Path abs = file.toAbsolutePath();
         Path base = abs.getParent() != null ? abs.getParent() : Path.of("").toAbsolutePath();
-        Config c = new Config(base);
+        Config c = new Config(base, abs);
         if (Files.exists(abs)) {
-            try (InputStream in = Files.newInputStream(abs)) {
-                c.props.load(in);
-            }
+            c.readFile();
             System.out.println("[Config] Cargada: " + abs);
         } else {
             System.out.println("[Config] No existe " + abs + ": uso valores por defecto.");
@@ -134,9 +140,85 @@ public final class Config {
         return c;
     }
 
+    private void readFile() throws IOException {
+        Properties fresh = new Properties();
+        try (InputStream in = Files.newInputStream(file)) {
+            fresh.load(in);
+        }
+        props.clear();
+        props.putAll(fresh);
+    }
+
     public Config with(String key, String value) {
         props.setProperty(key, value);
         return this;
+    }
+
+    /** Cambia un valor en memoria (la ventana de calibracion). Se guarda con save(). */
+    public void set(String key, String value) {
+        props.setProperty(key, value);
+    }
+
+    /** Valor de fabrica de una clave ("" si no tiene). */
+    public static String defaultOf(String key) {
+        return DEFAULTS.getOrDefault(key, "");
+    }
+
+    public Path file() {
+        return file;
+    }
+
+    /** Descarta los cambios en memoria y vuelve a leer el archivo. */
+    public synchronized void reloadFromFile() throws IOException {
+        if (file == null) return;
+        if (Files.exists(file)) readFile();
+        else props.clear();
+    }
+
+    /**
+     * Guarda en el archivo conservando comentarios y orden: las claves que ya estan
+     * se reescriben en su linea; las nuevas se agregan al final.
+     */
+    public synchronized void save() throws IOException {
+        if (file == null) throw new IOException("Esta configuracion no tiene archivo");
+        List<String> lines = Files.exists(file)
+                ? new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8))
+                : new ArrayList<>();
+        Set<String> written = new HashSet<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String key = keyOf(lines.get(i));
+            if (key != null && props.containsKey(key)) {
+                lines.set(i, key + "=" + escape(props.getProperty(key)));
+                written.add(key);
+            }
+        }
+        List<String> extra = new ArrayList<>();
+        for (String key : new TreeSet<>(props.stringPropertyNames())) {
+            if (!written.contains(key)) extra.add(key + "=" + escape(props.getProperty(key)));
+        }
+        if (!extra.isEmpty()) {
+            lines.add("");
+            lines.add("# ------------------------------------------- Guardado desde la calibracion");
+            lines.addAll(extra);
+        }
+        Files.write(file, lines, StandardCharsets.UTF_8);
+        System.out.println("[Config] Guardada: " + file);
+    }
+
+    /** "clave=valor" o "clave = valor" -> clave; comentarios y lineas vacias -> null. */
+    private static String keyOf(String line) {
+        String t = line.trim();
+        if (t.isEmpty() || t.startsWith("#") || t.startsWith("!")) return null;
+        int eq = t.indexOf('=');
+        int colon = t.indexOf(':');
+        int cut = eq < 0 ? colon : (colon < 0 ? eq : Math.min(eq, colon));
+        if (cut <= 0) return null;
+        return t.substring(0, cut).trim();
+    }
+
+    /** Escapa lo minimo para que Properties lo lea igual (barras invertidas). */
+    private static String escape(String v) {
+        return v.replace("\\", "\\\\");
     }
 
     public Path baseDir() {

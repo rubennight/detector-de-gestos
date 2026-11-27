@@ -28,6 +28,29 @@ public class GestureClassifier {
         return h.dist(4, 17) > h.dist(3, 17) * thumbMargin;
     }
 
+    public double fingerMargin() {
+        return fingerMargin;
+    }
+
+    public double thumbMargin() {
+        return thumbMargin;
+    }
+
+    /**
+     * Proporciones que usa la clasificacion (para la ventana de calibracion), en orden
+     * pulgar, indice, medio, anular, menique. Un dedo cuenta como extendido si su
+     * proporcion supera finger.margin (thumb.margin para el pulgar).
+     */
+    public static double[] ratios(Hand h) {
+        return new double[]{
+                h.dist(4, 17) / Math.max(1e-9, h.dist(3, 17)),
+                h.dist(8, 0) / Math.max(1e-9, h.dist(6, 0)),
+                h.dist(12, 0) / Math.max(1e-9, h.dist(10, 0)),
+                h.dist(16, 0) / Math.max(1e-9, h.dist(14, 0)),
+                h.dist(20, 0) / Math.max(1e-9, h.dist(18, 0)),
+        };
+    }
+
     public Gesture classify(Hand h) {
         boolean index = extended(h, 8, 6);
         boolean middle = extended(h, 12, 10);

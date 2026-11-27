@@ -120,6 +120,19 @@ Con el detector apagado solo los cuernos hacen algo. En espera solo la palma (y 
 puedes teclear con las manos en cuadro sin disparar nada. El sistema se desarma solo tras 8 s sin
 actividad o 1.5 s sin mano.
 
+## Calibración
+Clic derecho en el botón flotante (o en el ícono de la bandeja) > **Calibrar...** abre una ventana con:
+- **En vivo:** el gesto que se está reconociendo, el esqueleto de tu mano sobre el cuadro de la cámara con la
+  zona del teclado marcada, y una barra por dedo contra su umbral (la barra debe pasar la marca cuando el dedo
+  está estirado y quedar antes cuando está doblado: así se ajustan `finger.margin` y `thumb.margin`).
+- **Ajustes por sección** (Scroll, Selector de ventanas, Swipe, Palma y puño, Activación, Reconocimiento,
+  Cámara, Atajos). Los cambios **se aplican al momento**; **Guardar** los escribe en `config.properties`
+  (conservando los comentarios). La flecha circular de cada ajuste lo vuelve a su valor de fábrica, y la
+  rayita bajo cada deslizador marca dónde está ese valor.
+- **Modo prueba:** reconoce los gestos sin tocar tu PC (la "Última acción" muestra qué habría hecho).
+  Se desactiva al cerrar la ventana.
+- Los ajustes de **Cámara** se aplican con el botón **Reiniciar detector**.
+
 ## Configuración
 Todo está en `config.properties` (lo que no aparece usa el valor por defecto); reinicia la app
 tras editarlo. Lo más útil:
@@ -174,7 +187,8 @@ detector-de-gestos/
   instalar.bat  compilar.bat  iniciar.bat  iniciar-consola.bat  probar.bat
   detector/                detector.py (MediaPipe) + requirements.txt
   src/main/java/gestos/    motor: GestureEngine, GestureClassifier, ActionExecutor, EventServer, DetectorProcess, App...
-  src/main/java/gestos/ui/ Overlay (botón flotante), Tray (bandeja), StatusIcon
+  src/main/java/gestos/ui/ Overlay (botón flotante), Tray (bandeja), StatusIcon,
+                           CalibrationWindow + LivePanel + Settings (ventana de calibración)
   src/test/java/gestos/    GestureEngineTest (manos sintéticas + reloj simulado)
   pom.xml                  opcional (Maven); compilar.bat usa javac
   logs/                    app.log y detector.log (se crea al ejecutar)

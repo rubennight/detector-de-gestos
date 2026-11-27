@@ -23,29 +23,47 @@ import java.util.function.Consumer;
 public class ActionExecutor implements ActionSink {
 
     private Robot robot;
-    private final boolean dryRun;
+    private volatile boolean dryRun;
     private final Set<Integer> held = new LinkedHashSet<>();
     private volatile Consumer<String> mediaSink =
             line -> System.out.println("[Accion] " + line + " (sin destino)");
 
     public ActionExecutor(boolean forceDryRun) {
-        boolean dry = forceDryRun;
-        if (!dry) {
-            try {
-                if (GraphicsEnvironment.isHeadless()) {
-                    dry = true;
-                } else {
-                    robot = new Robot();
-                    robot.setAutoDelay(15);
-                }
-            } catch (AWTException | SecurityException e) {
-                dry = true;
-            }
-        }
-        this.dryRun = dry;
+        this.dryRun = forceDryRun || !ensureRobot();
         if (dryRun) {
             System.out.println("[Ejecutor] MODO SIMULACION: las acciones solo se imprimen.");
         }
+    }
+
+    private boolean ensureRobot() {
+        if (robot != null) return true;
+        try {
+            if (GraphicsEnvironment.isHeadless()) return false;
+            robot = new Robot();
+            robot.setAutoDelay(15);
+            return true;
+        } catch (AWTException | SecurityException e) {
+            return false;
+        }
+    }
+
+    public boolean isDryRun() {
+        return dryRun;
+    }
+
+    /**
+     * Modo prueba en caliente (ventana de calibracion): true = las acciones solo se imprimen.
+     * Devuelve el modo que quedo (si no hay Robot disponible, sigue en simulacion).
+     */
+    public synchronized boolean setDryRun(boolean on) {
+        if (on) {
+            releaseAll();
+            dryRun = true;
+        } else {
+            dryRun = !ensureRobot();
+        }
+        System.out.println("[Ejecutor] " + (dryRun ? "MODO SIMULACION" : "Modo real") + ".");
+        return dryRun;
     }
 
     /**

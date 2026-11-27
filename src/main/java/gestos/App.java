@@ -1,5 +1,6 @@
 package gestos;
 
+import gestos.ui.CalibrationWindow;
 import gestos.ui.Overlay;
 import gestos.ui.Tray;
 
@@ -24,6 +25,7 @@ public final class App {
     private volatile boolean preview;
     private Overlay overlay;
     private Tray tray;
+    private CalibrationWindow calibration;
 
     public App(Config cfg) {
         this.cfg = cfg;
@@ -82,6 +84,37 @@ public final class App {
     public void setPreview(boolean on) {
         preview = on;
         server.setPreview(on);
+        detector.setPreview(on);
+    }
+
+    public Config config() {
+        return cfg;
+    }
+
+    /** Aplica en vivo los cambios de configuracion (ventana de calibracion). */
+    public void applyConfig() {
+        engine.reload();
+    }
+
+    public boolean testMode() {
+        return executor.isDryRun();
+    }
+
+    /** Modo prueba: los gestos se reconocen pero no tocan la PC. Devuelve el modo que quedo. */
+    public boolean setTestMode(boolean on) {
+        engine.shutdown();          // suelta ALT si el selector estaba abierto
+        return executor.setDryRun(on);
+    }
+
+    /** Reinicia el detector de Python (para aplicar los ajustes de camara). */
+    public void restartDetector() {
+        detector.restart();
+    }
+
+    /** Abre (o trae al frente) la ventana de calibracion. Llamar en el hilo de Swing. */
+    public void openCalibration() {
+        if (calibration == null) calibration = new CalibrationWindow(this);
+        calibration.open();
     }
 
     public boolean overlayVisible() {

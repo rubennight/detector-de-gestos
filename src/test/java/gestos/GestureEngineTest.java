@@ -289,6 +289,61 @@ public class GestureEngineTest {
         check("tres dedos moviendose no mueven el selector", s.rec.count("combo:TAB") == 1);
     }
 
+    static void configEnVivo() throws Exception {
+        System.out.println("Configuracion en vivo");
+        java.nio.file.Path tmp = java.nio.file.Files.createTempFile("gestos", ".properties");
+        java.nio.file.Files.writeString(tmp, String.join("\n",
+                "# comentario de arriba",
+                "swipe.distance=0.15",
+                "",
+                "# otro comentario",
+                "dry.run = false",
+                ""));
+        Config c = Config.load(tmp);
+        c.set("swipe.distance", "0.25");
+        c.set("scroll.inertia", "0");
+        c.save();
+        String saved = java.nio.file.Files.readString(tmp);
+        check("guardar conserva los comentarios", saved.contains("# comentario de arriba") && saved.contains("# otro comentario"));
+        check("guardar reescribe la clave en su linea", saved.contains("swipe.distance=0.25") && !saved.contains("0.15"));
+        check("guardar agrega las claves nuevas al final", saved.trim().endsWith("scroll.inertia=0"));
+        check("y deja intactas las demas", saved.contains("dry.run=false"));
+        Config back = Config.load(tmp);
+        check("se vuelve a leer igual", back.str("swipe.distance").equals("0.25") && back.str("scroll.inertia").equals("0"));
+        c.set("swipe.distance", "0.40");
+        c.reloadFromFile();
+        check("descartar vuelve a lo guardado", c.str("swipe.distance").equals("0.25"));
+        java.nio.file.Files.deleteIfExists(tmp);
+
+        // reload(): el motor toma los valores nuevos sin reiniciar
+        Config live = Config.defaults().with("start.enabled", "true").with("swipe.distance", "0.40");
+        Sim s = new Sim(live);
+        s.hold(hand(PALM), 0.8);
+        s.hold(hand(POINT), 0.2);
+        s.move(i -> hand(POINT, Thumb.TUCKED, i * 0.03, 0), 8);
+        check("con swipe.distance=0.40 un swipe corto no cuenta", s.rec.count("combo:CTRL+TAB") == 0);
+        live.set("swipe.distance", "0.15");
+        s.e.reload();
+        s.hold(hand(POINT, Thumb.TUCKED, 0.21, 0), 0.3);
+        s.move(i -> hand(POINT, Thumb.TUCKED, 0.21 + i * 0.03, 0), 8);
+        check("tras reload() el mismo swipe ya cuenta", s.rec.count("combo:CTRL+TAB") == 1);
+        check("reload() conserva el estado (sigue activo)", s.state() == State.ARMED);
+
+        // los fotogramas llegan a los oyentes (ventana de calibracion)
+        List<GestureEngine.Frame> frames = new ArrayList<>();
+        s.e.addListener(new GestureEngine.Listener() {
+            public void onStatus(GestureEngine.Status st) { }
+            public void onFrame(GestureEngine.Frame f) { frames.add(f); }
+        });
+        s.hold(hand(TWO), 0.2);
+        s.none(0.1);
+        GestureEngine.Frame withHand = frames.get(0);
+        check("cada fotograma informa gesto y proporciones",
+                withHand.raw() == Gesture.TWO_FINGERS && withHand.ratios().length == 5
+                        && withHand.ratios()[1] > withHand.fingerMargin() && withHand.ratios()[3] < withHand.fingerMargin());
+        check("y los fotogramas sin mano tambien", frames.get(frames.size() - 1).hand() == null);
+    }
+
     static void scrollSinRegreso() {
         System.out.println("Scroll sin regreso");
         Sim s = new Sim(Config.defaults().with("start.enabled", "true").with("scroll.inertia", "0"));
@@ -398,12 +453,13 @@ public class GestureEngineTest {
         check("eco de teclas propias no bloquea", k.e.status().state() != GestureEngine.State.DISABLED);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         classifier();
         flujoCompleto();
         arranqueApagado();
         sinHorns();
         cortarAltAlApagar();
+        configEnVivo();
         selectorVsScroll();
         scrollSinRegreso();
         minimizarRestaurar();

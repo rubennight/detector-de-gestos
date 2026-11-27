@@ -204,6 +204,8 @@ public final class Overlay extends JWindow {
         JPopupMenu menu = new JPopupMenu();
         JMenuItem toggle = new JMenuItem("Activar / desactivar detector");
         toggle.addActionListener(e -> app.toggleEnabled());
+        JMenuItem calibrate = new JMenuItem("Calibrar...");
+        calibrate.addActionListener(e -> app.openCalibration());
         JCheckBoxMenuItem preview = new JCheckBoxMenuItem("Vista de camara");
         preview.addActionListener(e -> app.setPreview(preview.isSelected()));
         JMenuItem hide = new JMenuItem("Ocultar boton (queda en la bandeja)");
@@ -211,6 +213,7 @@ public final class Overlay extends JWindow {
         JMenuItem quit = new JMenuItem("Apagar el programa");
         quit.addActionListener(e -> app.quit());
         menu.add(toggle);
+        menu.add(calibrate);
         menu.add(preview);
         menu.add(hide);
         menu.addSeparator();

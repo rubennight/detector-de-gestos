@@ -34,34 +34,44 @@ public class GestureEngine {
 
     public record Status(State state, Gesture gesture, boolean connected) { }
 
+    /**
+     * Lo que ve el motor en un fotograma (para la ventana de calibracion).
+     * hand == null si no hay mano. ratios: pulgar, indice, medio, anular, menique.
+     */
+    public record Frame(Hand hand, Gesture raw, Gesture stable, double[] ratios,
+                        double fingerMargin, double thumbMargin, boolean blocked, long time) { }
+
     public interface Listener {
         void onStatus(Status status);
 
         default void onAction(String description) { }
+
+        /** Cada fotograma (con o sin mano). Debe ser rapido: se llama desde el hilo del detector. */
+        default void onFrame(Frame frame) { }
     }
 
     private final Config cfg;
     private final ActionSink sink;
-    private final GestureClassifier classifier;
-    private final GestureSmoother smoother;
+    private GestureClassifier classifier;
+    private GestureSmoother smoother;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
     // --- Parametros ---
-    private final long activateMs, holdMs, cooldownMs, armedTimeoutMs, handLostMs;
-    private final long hornsHoldMs, hornsCooldownMs, thumbHoldMs, repeatMs;
-    private final long typingGuardMs;
-    private final double zoneMaxY;
-    private final boolean hornsArms;
-    private final double scrollSens, inertiaGain, frictionMs, flickMin, stopVel, maxVel;
-    private final boolean scrollLock;
-    private final double scrollLockDist;
-    private final long scrollLockKeepMs;
-    private final boolean switchEnabled, switchLock;
-    private final double switchStep;
-    private final long switchHoldMs, switchAfterScrollMs, switchIdleMs;
-    private final long transHoldMs, transWindowMs;
-    private final double swipeDist, holdStill;
-    private final long swipeWindowMs, swipeReturnMs, swipeRepeatMs;
+    private long activateMs, holdMs, cooldownMs, armedTimeoutMs, handLostMs;
+    private long hornsHoldMs, hornsCooldownMs, thumbHoldMs, repeatMs;
+    private long typingGuardMs;
+    private double zoneMaxY;
+    private boolean hornsArms;
+    private double scrollSens, inertiaGain, frictionMs, flickMin, stopVel, maxVel;
+    private boolean scrollLock;
+    private double scrollLockDist;
+    private long scrollLockKeepMs;
+    private boolean switchEnabled, switchLock;
+    private double switchStep;
+    private long switchHoldMs, switchAfterScrollMs, switchIdleMs;
+    private long transHoldMs, transWindowMs;
+    private double swipeDist, holdStill;
+    private long swipeWindowMs, swipeReturnMs, swipeRepeatMs;
 
     // --- Estado ---
     private State state;
@@ -106,6 +116,28 @@ public class GestureEngine {
     public GestureEngine(Config cfg, ActionSink sink) {
         this.cfg = cfg;
         this.sink = sink;
+        loadParams();
+        this.state = cfg.bool("start.enabled") ? State.IDLE : State.DISABLED;
+    }
+
+    /**
+     * Vuelve a leer todos los parametros de la configuracion (la ventana de calibracion los
+     * cambia en vivo). El estado (activado, armado...) se conserva; lo que estaba en curso
+     * (scroll, selector de ventanas) se termina limpiamente.
+     */
+    public synchronized void reload() {
+        long now = System.currentTimeMillis();
+        endSwitch(now);
+        inertiaVel = 0;
+        inertiaAcc = 0;
+        loadParams();
+        current = Gesture.NONE;
+        since = now;
+        resetGestureTracking();
+        notifyStatus();
+    }
+
+    private void loadParams() {
         this.classifier = new GestureClassifier(cfg.num("finger.margin"), cfg.num("thumb.margin"));
         this.smoother = new GestureSmoother(cfg.integer("smooth.frames"));
 
@@ -149,7 +181,6 @@ public class GestureEngine {
         this.swipeRepeatMs = cfg.lng("swipe.repeat.ms");
         this.holdStill = cfg.num("hold.still.distance");
 
-        this.state = cfg.bool("start.enabled") ? State.IDLE : State.DISABLED;
     }
 
     // ------------------------------------------------------------------ API
@@ -186,6 +217,8 @@ public class GestureEngine {
     /** Un fotograma sin mano. */
     public synchronized void onNoHand(long now) {
         tick(now);
+        notifyFrame(new Frame(null, Gesture.NONE, Gesture.NONE, null, classifier.fingerMargin(),
+                classifier.thumbMargin(), false, now));
         if (current != Gesture.NONE) {
             smoother.reset();
             changeGesture(Gesture.NONE, now);
@@ -215,7 +248,10 @@ public class GestureEngine {
         lastSeen = now;
         // Se ignora la mano mientras se teclea o si esta en la zona del teclado (parte baja de la imagen).
         boolean blocked = now < typingUntil || (zoneMaxY < 1.0 && h.palmY() > zoneMaxY);
-        Gesture g = smoother.update(blocked ? Gesture.NONE : classifier.classify(h));
+        Gesture raw = classifier.classify(h);
+        Gesture g = smoother.update(blocked ? Gesture.NONE : raw);
+        notifyFrame(new Frame(h, raw, g, GestureClassifier.ratios(h), classifier.fingerMargin(),
+                classifier.thumbMargin(), blocked, now));
 
         if (g != current) changeGesture(g, now);
         long held = now - since;
@@ -350,6 +386,10 @@ public class GestureEngine {
     private void notifyStatus() {
         Status s = new Status(state, current, connected);
         for (Listener l : listeners) l.onStatus(s);
+    }
+
+    private void notifyFrame(Frame f) {
+        for (Listener l : listeners) l.onFrame(f);
     }
 
     private void announce(String text) {

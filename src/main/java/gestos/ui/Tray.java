@@ -28,6 +28,8 @@ public final class Tray {
         PopupMenu menu = new PopupMenu();
         MenuItem toggle = new MenuItem("Activar / desactivar detector");
         toggle.addActionListener(e -> app.toggleEnabled());
+        MenuItem calibrate = new MenuItem("Calibrar...");
+        calibrate.addActionListener(e -> SwingUtilities.invokeLater(app::openCalibration));
         CheckboxMenuItem preview = new CheckboxMenuItem("Vista de camara", app.previewOn());
         preview.addItemListener(e -> app.setPreview(preview.getState()));
         CheckboxMenuItem button = new CheckboxMenuItem("Mostrar boton flotante", true);
@@ -35,6 +37,7 @@ public final class Tray {
         MenuItem quit = new MenuItem("Salir");
         quit.addActionListener(e -> app.quit());
         menu.add(toggle);
+        menu.add(calibrate);
         menu.add(preview);
         menu.add(button);
         menu.addSeparator();
